@@ -1,0 +1,567 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TextInput, Alert, TouchableOpacity } from 'react-native';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import axios from 'axios';
+import { StatusBar } from 'expo-status-bar';
+
+/* =========================================================
+   THEME
+   ========================================================= */
+const Colors = {
+  azoulBlue: '#0A4CFF',
+  quasinssDark: '#091A3A',
+  iceSilver: '#C6D1E8',
+  white: '#FFFFFF',
+  success: '#13C296',
+  warning: '#FFB020',
+  danger: '#E83F5B',
+};
+const Spacing = { xs: 6, sm: 10, md: 16, lg: 22, xl: 28 };
+const Radius = { sm: 8, md: 14, lg: 20 };
+
+/* =========================================================
+   SIMPLE UI COMPONENTS (Header, Footer, Card, Button)
+   ========================================================= */
+function AzoulHeader() {
+  return (
+    <View style={headerStyles.container}>
+      <Text style={headerStyles.title}>Azoul EquiWork</Text>
+      <Text style={headerStyles.subtitle}>Powered by Azoul • Built for fairness</Text>
+    </View>
+  );
+}
+const headerStyles = StyleSheet.create({
+  container: {
+    paddingTop: 56,
+    paddingBottom: 16,
+    paddingHorizontal: 20,
+    backgroundColor: Colors.azoulBlue,
+  },
+  title: { color: '#fff', fontSize: 24, fontWeight: '800', letterSpacing: 0.4 },
+  subtitle: { color: Colors.iceSilver, marginTop: Spacing.xs },
+});
+
+function AzoulFooter() {
+  return (
+    <View style={footerStyles.container}>
+      <Text style={footerStyles.text}>Quasinss</Text>
+    </View>
+  );
+}
+const footerStyles = StyleSheet.create({
+  container: {
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.quasinssDark,
+  },
+  text: { color: '#fff', opacity: 0.8 },
+});
+
+function Card({ children, style }) {
+  return <View style={[cardStyles.card, style]}>{children}</View>;
+}
+const cardStyles = StyleSheet.create({
+  card: {
+    backgroundColor: '#0C3FD4',
+    borderRadius: Radius.lg,
+    padding: Spacing.lg,
+    borderWidth: 1,
+    borderColor: '#2E5BFF55',
+  },
+});
+
+function PrimaryButton({ title, onPress }) {
+  return (
+    <TouchableOpacity style={buttonStyles.btn} onPress={onPress}>
+      <Text style={buttonStyles.text}>{title}</Text>
+    </TouchableOpacity>
+  );
+}
+const buttonStyles = StyleSheet.create({
+  btn: {
+    backgroundColor: '#1747FF',
+    paddingVertical: 14,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    marginVertical: Spacing.sm,
+  },
+  text: { color: '#fff', fontWeight: '700' },
+});
+
+/* =========================================================
+   SERVICES (API + OFFLINE QUEUE)
+   ========================================================= */
+const BASE_URL = 'https://api.azoul.local'; // TODO: set your real backend URL
+
+const api = axios.create({
+  baseURL: BASE_URL,
+  timeout: 8000,
+});
+
+async function safePost(path, payload) {
+  try {
+    const res = await api.post(path, payload);
+    return { ok: true, data: res.data };
+  } catch (err) {
+    return { ok: false, error: err };
+  }
+}
+
+const QUEUE_KEY = 'azoul_queue_v1';
+
+async function queueOffline(path, payload) {
+  const raw = (await AsyncStorage.getItem(QUEUE_KEY)) || '[]';
+  const arr = JSON.parse(raw);
+  arr.push({ path, payload, ts: Date.now() });
+  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(arr));
+}
+
+async function getQueue() {
+  const raw = (await AsyncStorage.getItem(QUEUE_KEY)) || '[]';
+  return JSON.parse(raw);
+}
+
+async function clearQueue() {
+  await AsyncStorage.setItem(QUEUE_KEY, '[]');
+}
+
+/** Optional: naive queue flusher (tries once on app load). */
+async function tryFlushQueue() {
+  const items = await getQueue();
+  if (!items.length) return;
+  const remaining = [];
+  for (const { path, payload } of items) {
+    const res = await safePost(path, payload);
+    if (!res.ok) remaining.push({ path, payload });
+  }
+  if (remaining.length) {
+    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+  } else {
+    await clearQueue();
+  }
+}
+
+/* =========================================================
+   SCREENS
+   ========================================================= */
+
+/** Login (placeholder SSO) */
+function LoginScreen() {
+  return (
+    <View style={{ flex: 1, backgroundColor: Colors.azoulBlue }}>
+      <AzoulHeader />
+      <View style={{ flex: 1, padding: 20, gap: Spacing.md }}>
+        <Text style={{ color: '#fff', fontSize: 20, fontWeight: '700', marginBottom: 10 }}>
+          Sign in with Azoul ID
+        </Text>
+        <PrimaryButton title="Continue with Azoul" onPress={() => {}} />
+        <Text style={{ color: '#E6ECFF88', fontSize: 12 }}>
+          SSO placeholder. Hook up to Azoul Identity later.
+        </Text>
+      </View>
+      <AzoulFooter />
+    </View>
+  );
+}
+
+/** Dashboard */
+function DashboardScreen({ navigation }) {
+  const [stress] = useState(0.32); // 0-1
+  const [culture] = useState(0.74);
+  const [workload] = useState(0.58);
+
+  const pct = (n) => Math.round(n * 100) + '%';
+
+  return (
+    <View style={pageStyles.container}>
+      <AzoulHeader />
+      <ScrollView style={pageStyles.body} contentContainerStyle={{ paddingBottom: 90 }}>
+        <Text style={pageStyles.h1}>Your Well‑Being Overview</Text>
+
+        <View style={pageStyles.grid}>
+          <Card style={pageStyles.card}>
+            <Text style={pageStyles.label}>Stress Index</Text>
+            <Text
+              style={[
+                pageStyles.value,
+                { color: stress > 0.66 ? '#FF6B6B' : stress > 0.33 ? '#FFB020' : '#13C296' },
+              ]}
+            >
+              {pct(stress)}
+            </Text>
+            <Text style={pageStyles.hint}>Lower is better</Text>
+          </Card>
+
+          <Card style={pageStyles.card}>
+            <Text style={pageStyles.label}>Workload Balance</Text>
+            <Text style={pageStyles.value}>{pct(workload)}</Text>
+            <Text style={pageStyles.hint}>Based on recent tasks</Text>
+          </Card>
+
+          <Card style={pageStyles.card}>
+            <Text style={pageStyles.label}>Culture Score</Text>
+            <Text style={pageStyles.value}>{pct(culture)}</Text>
+            <Text style={pageStyles.hint}>Pulse over last 30 days</Text>
+          </Card>
+        </View>
+
+        <Card>
+          <Text style={pageStyles.h2}>Quick Actions</Text>
+          <PrimaryButton title="Log Task & Difficulty" onPress={() => navigation.navigate('Workload')} />
+          <PrimaryButton title="Give Anonymous Feedback" onPress={() => navigation.navigate('Feedback')} />
+          <PrimaryButton title="Take Culture Pulse" onPress={() => navigation.navigate('CulturePulse')} />
+          <PrimaryButton title="Know Your Rights" onPress={() => navigation.navigate('Rights')} />
+        </Card>
+
+        <Text style={[pageStyles.h2, { marginTop: 24 }]}>Azoul AI Alerts</Text>
+        <Card>
+          <Text style={pageStyles.alert}>• Deadline risk is above average on your team this week.</Text>
+          <Text style={pageStyles.alert}>• Consider requesting clarity on priorities to reduce overload.</Text>
+        </Card>
+      </ScrollView>
+      <AzoulFooter />
+    </View>
+  );
+}
+
+/** Workload (task + difficulty logger) */
+function WorkloadScreen() {
+  const [task, setTask] = useState('');
+  const [difficulty, setDifficulty] = useState('3');
+  const [hours, setHours] = useState('2');
+
+  const submit = async () => {
+    const payload = {
+      task,
+      difficulty: Number(difficulty),
+      estimatedHours: Number(hours),
+      ts: Date.now(),
+    };
+    const res = await safePost('/workloads', payload);
+    if (!res.ok) {
+      await queueOffline('/workloads', payload);
+      Alert.alert('Saved Offline', 'No connection. We queued your entry securely.');
+    } else {
+      Alert.alert('Logged', 'Your workload was logged.');
+    }
+    setTask('');
+    setDifficulty('3');
+    setHours('2');
+  };
+
+  return (
+    <View style={pageStyles.container}>
+      <AzoulHeader />
+      <View style={pageStyles.body}>
+        <Text style={pageStyles.h1}>Log Task & Difficulty</Text>
+        <Card>
+          <Text style={pageStyles.label}>Task Name</Text>
+          <TextInput
+            style={inputStyles.input}
+            placeholder="e.g., Prepare quarterly report"
+            placeholderTextColor="#DCE6FF"
+            value={task}
+            onChangeText={setTask}
+          />
+          <Text style={pageStyles.label}>Difficulty (1 - 5)</Text>
+          <TextInput
+            style={inputStyles.input}
+            keyboardType="numeric"
+            maxLength={1}
+            value={difficulty}
+            onChangeText={setDifficulty}
+          />
+          <Text style={pageStyles.label}>Estimated Hours</Text>
+          <TextInput
+            style={inputStyles.input}
+            keyboardType="numeric"
+            value={hours}
+            onChangeText={setHours}
+          />
+          <PrimaryButton title="Submit" onPress={submit} />
+        </Card>
+        <Text style={pageStyles.note}>
+          Azoul AI uses this with your past tasks to flag unrealistic deadlines (anonymized).
+        </Text>
+      </View>
+      <AzoulFooter />
+    </View>
+  );
+}
+
+/** Anonymous Manager Feedback */
+function FeedbackScreen() {
+  const [fairness, setFairness] = useState('3');
+  const [support, setSupport] = useState('3');
+  const [communication, setCommunication] = useState('3');
+  const [workload, setWorkload] = useState('3');
+  const [message, setMessage] = useState('');
+
+  const submit = async () => {
+    const payload = {
+      fairness: Number(fairness),
+      support: Number(support),
+      communication: Number(communication),
+      workload: Number(workload),
+      message,
+      ts: Date.now(),
+    };
+    const res = await safePost('/feedback/manager', payload);
+    if (!res.ok) {
+      await queueOffline('/feedback/manager', payload);
+      Alert.alert('Saved Offline', 'We queued your anonymous feedback.');
+    } else {
+      Alert.alert('Thanks', 'Your anonymous feedback has been sent.');
+    }
+    setMessage('');
+  };
+
+  return (
+    <View style={pageStyles.container}>
+      <AzoulHeader />
+      <View style={pageStyles.body}>
+        <Text style={pageStyles.h1}>Anonymous Manager Feedback</Text>
+        <Card>
+          <Text style={pageStyles.label}>Fairness (1-5)</Text>
+          <TextInput
+            style={inputStyles.input}
+            keyboardType="numeric"
+            maxLength={1}
+            value={fairness}
+            onChangeText={setFairness}
+          />
+          <Text style={pageStyles.label}>Support (1-5)</Text>
+          <TextInput
+            style={inputStyles.input}
+            keyboardType="numeric"
+            maxLength={1}
+            value={support}
+            onChangeText={setSupport}
+          />
+          <Text style={pageStyles.label}>Communication (1-5)</Text>
+          <TextInput
+            style={inputStyles.input}
+            keyboardType="numeric"
+            maxLength={1}
+            value={communication}
+            onChangeText={setCommunication}
+          />
+          <Text style={pageStyles.label}>Workload Reasonableness (1-5)</Text>
+          <TextInput
+            style={inputStyles.input}
+            keyboardType="numeric"
+            maxLength={1}
+            value={workload}
+            onChangeText={setWorkload}
+          />
+          <Text style={pageStyles.label}>Message (optional)</Text>
+          <TextInput
+            style={[inputStyles.input, { height: 100 }]}
+            multiline
+            textAlignVertical="top"
+            placeholder="Share context. No personal names or identifiers."
+            placeholderTextColor="#DCE6FF"
+            value={message}
+            onChangeText={setMessage}
+          />
+          <PrimaryButton title="Submit Anonymously" onPress={submit} />
+        </Card>
+        <Text style={pageStyles.note}>
+          We do not store your identity with this submission. Data is aggregated before managers see
+          trends.
+        </Text>
+      </View>
+      <AzoulFooter />
+    </View>
+  );
+}
+
+/** Culture Pulse */
+function CulturePulseScreen() {
+  const [morale, setMorale] = useState('3');
+  const [belonging, setBelonging] = useState('3');
+  const [trust, setTrust] = useState('3');
+  const [note, setNote] = useState('');
+
+  const submit = async () => {
+    const payload = {
+      morale: Number(morale),
+      belonging: Number(belonging),
+      trust: Number(trust),
+      note,
+      ts: Date.now(),
+    };
+    const res = await safePost('/culture/pulse', payload);
+    if (!res.ok) {
+      await queueOffline('/culture/pulse', payload);
+      Alert.alert('Saved Offline', 'We queued your pulse response.');
+    } else {
+      Alert.alert('Thanks', 'Your culture pulse was recorded.');
+    }
+    setNote('');
+  };
+
+  return (
+    <View style={pageStyles.container}>
+      <AzoulHeader />
+      <View style={pageStyles.body}>
+        <Text style={pageStyles.h1}>Culture Pulse</Text>
+        <Card>
+          <Text style={pageStyles.label}>Morale (1-5)</Text>
+          <TextInput
+            style={inputStyles.input}
+            keyboardType="numeric"
+            maxLength={1}
+            value={morale}
+            onChangeText={setMorale}
+          />
+          <Text style={pageStyles.label}>Belonging (1-5)</Text>
+          <TextInput
+            style={inputStyles.input}
+            keyboardType="numeric"
+            maxLength={1}
+            value={belonging}
+            onChangeText={setBelonging}
+          />
+          <Text style={pageStyles.label}>Trust (1-5)</Text>
+          <TextInput
+            style={inputStyles.input}
+            keyboardType="numeric"
+            maxLength={1}
+            value={trust}
+            onChangeText={setTrust}
+          />
+          <Text style={pageStyles.label}>Note (optional)</Text>
+          <TextInput
+            style={[inputStyles.input, { height: 90 }]}
+            multiline
+            textAlignVertical="top"
+            placeholder="Add context if you want (no names)."
+            placeholderTextColor="#DCE6FF"
+            value={note}
+            onChangeText={setNote}
+          />
+          <PrimaryButton title="Submit Pulse" onPress={submit} />
+        </Card>
+        <Text style={pageStyles.note}>
+          Your individual answers remain anonymous. Leaders only see trends over groups/time.
+        </Text>
+      </View>
+      <AzoulFooter />
+    </View>
+  );
+}
+
+/** Rights & Protection Center (informational) */
+function RightsScreen() {
+  return (
+    <View style={pageStyles.container}>
+      <AzoulHeader />
+      <View style={pageStyles.body}>
+        <Text style={pageStyles.h1}>Rights & Protection Center</Text>
+        <Card>
+          <Text style={rightsStyles.p}>
+            This section provides plain‑language summaries about workplace rights (e.g.,
+            anti‑discrimination, leave, accommodations) and tips for handling concerns safely.
+          </Text>
+          <Text style={rightsStyles.p}>
+            ⚠️ Disclaimer: This is general information, not legal advice. Policies vary by
+            jurisdiction and company. For specific guidance, contact HR or a qualified professional.
+          </Text>
+        </Card>
+        <Card>
+          <Text style={pageStyles.h2}>When to Ask for Help</Text>
+          <Text style={rightsStyles.li}>• If expectations seem unrealistic, request clarity in writing.</Text>
+          <Text style={rightsStyles.li}>• If experiencing favoritism or bias, document dates, examples, and impacts.</Text>
+          <Text style={rightsStyles.li}>• If facing burnout, propose priority trade‑offs and reasonable deadlines.</Text>
+        </Card>
+      </View>
+      <AzoulFooter />
+    </View>
+  );
+}
+
+/* =========================================================
+   APP SHELL (NAVIGATION)
+   ========================================================= */
+const Stack = createNativeStackNavigator();
+
+export default function App() {
+  const [isAuthenticated] = useState(true); // TODO: wire up real SSO
+  useEffect(() => {
+    // Try to flush any queued submissions when the app launches
+    tryFlushQueue();
+  }, []);
+
+  const navTheme = useMemo(
+    () => ({
+      ...DefaultTheme,
+      colors: {
+        ...DefaultTheme.colors,
+        background: Colors.azoulBlue,
+        primary: Colors.white,
+        card: Colors.azoulBlue,
+        text: Colors.white,
+        border: Colors.iceSilver,
+        notification: Colors.warning,
+      },
+    }),
+    []
+  );
+
+  return (
+    <NavigationContainer theme={navTheme}>
+      <StatusBar style="light" />
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        {!isAuthenticated ? (
+          <Stack.Screen name="Login" component={LoginScreen} />
+        ) : (
+          <>
+            <Stack.Screen name="Dashboard" component={DashboardScreen} />
+            <Stack.Screen name="Workload" component={WorkloadScreen} />
+            <Stack.Screen name="Feedback" component={FeedbackScreen} />
+            <Stack.Screen name="CulturePulse" component={CulturePulseScreen} />
+            <Stack.Screen name="Rights" component={RightsScreen} />
+          </>
+        )}
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
+}
+
+/* =========================================================
+   STYLES
+   ========================================================= */
+const pageStyles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.azoulBlue },
+  body: { flex: 1, paddingHorizontal: 20, paddingVertical: 12 },
+  h1: { color: '#fff', fontSize: 22, fontWeight: '800', marginVertical: 18 },
+  h2: { color: '#fff', fontSize: 18, fontWeight: '700', marginBottom: Spacing.sm },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  card: { width: '100%' },
+  label: { color: '#E6ECFF', opacity: 0.9, marginTop: 2 },
+  value: { color: '#fff', fontSize: 28, fontWeight: '800', marginTop: 4 },
+  hint: { color: '#E6ECFFAA', fontSize: 12, marginTop: 2 },
+  alert: { color: '#fff', marginVertical: 6 },
+  note: { color: '#E6ECFFAA', fontSize: 12, marginTop: 10 },
+});
+
+const inputStyles = StyleSheet.create({
+  input: {
+    backgroundColor: '#0C3FD4',
+    borderRadius: 12,
+    padding: 12,
+    color: '#fff',
+    borderWidth: 1,
+    borderColor: '#2E5BFF55',
+    marginTop: 6,
+  },
+});
+
+const rightsStyles = StyleSheet.create({
+  p: { color: '#E6ECFF', marginBottom: Spacing.sm },
+  li: { color: '#fff', marginBottom: 6 },
+});
